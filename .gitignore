@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+# 產生的資料集不進版控，需要時用固定 seed 重新產生即可
+data/

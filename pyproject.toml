@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "synthcaptcha"
+version = "0.1.0"
+description = "研究用驗證碼生成器：文字類與旋轉類，難度可調、可完全重現"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["Pillow>=10.1", "numpy>=1.22"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+synthcaptcha = "synthcaptcha.cli:main"
+
+[tool.setuptools]
+packages = ["synthcaptcha"]
