@@ -3,6 +3,7 @@
   python -m synthcaptcha generate --type text --difficulty medium -n 100 --out data/text_medium
   python -m synthcaptcha preview  --type rotate --out preview_rotate.png
   python -m synthcaptcha score    data/text_medium predictions.json
+  python -m synthcaptcha verify   data/text_medium
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from PIL import Image, ImageDraw
 
 from . import __version__
 from .common import load_font
-from .dataset import GENERATORS, build_config, generate_dataset, generate_one, resolve_fonts, score
+from .dataset import GENERATORS, build_config, generate_dataset, generate_one, resolve_fonts, score, verify_dataset
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--seed", type=int, default=0)
     g.add_argument("--set", dest="overrides", action="append", metavar="KEY=VALUE",
                    help="覆寫難度參數，可重複使用，例如 --set noise_lines=4 --set font_size=30,40")
-    g.add_argument("--font-dir", help="只使用此資料夾內的字型（建議，可跨電腦重現）")
+    g.add_argument("--font-dir", help="改用此資料夾內的字型（預設使用隨套件附上的固定字型）")
     g.add_argument("--start-index", type=int, default=0, help="從第幾題開始（續產時使用）")
     g.add_argument("--save-upright", action="store_true", help="旋轉類：另存轉正後的圖，方便人工檢查")
 
@@ -47,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("dataset", help="資料集資料夾（含 labels.jsonl）")
     s.add_argument("predictions", help='JSON 檔：{"題目 id": "預測答案", ...}')
     s.add_argument("--details", action="store_true", help="列出答錯的題目")
+
+    r = sub.add_parser("verify", help="重新產生整批題目並逐張比對，確認可重現")
+    r.add_argument("dataset", help="資料集資料夾")
+    r.add_argument("--font-dir", help="產生時若用了 --font-dir，這裡要給相同字型")
 
     sub.add_parser("params", help="列出各類型的難度參數與預設值").add_argument(
         "--type", choices=list(GENERATORS), required=True)
@@ -73,6 +78,18 @@ def main(argv: list[str] | None = None) -> int:
             for r in result["results"]:
                 if not r["correct"]:
                     print(f"  ✗ {r['id']}  答案={r['answer']}  預測={r['prediction']}")
+    elif args.cmd == "verify":
+        result = verify_dataset(args.dataset, args.font_dir)
+        same = result["total"] - len(result["mismatched"])
+        print(f"逐像素一致 {same} / {result['total']}")
+        for msg in result["problems"]:
+            print(f"  ✗ {msg}")
+        for qid in result["mismatched"][:10]:
+            print(f"  ✗ {qid}")
+        if not result["ok"]:
+            print(f"  產生時環境：{result['recorded_environment']}")
+            print(f"  目前環境：  {result['current_environment']}")
+            return 1
     elif args.cmd == "params":
         presets, _ = GENERATORS[args.type]
         from dataclasses import asdict

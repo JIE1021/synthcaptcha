@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .common import load_font, rand_int_range, rand_range, random_color
 
-# 去除易混淆字元（0/O、1/I/l），避免人類也答不出來
+# 去除易混淆字元（0/O、1/I），避免人類也答不出來
 DEFAULT_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -59,7 +59,7 @@ PRESETS: dict[str, TextCaptchaConfig] = {
 def generate_text_captcha(
     rng: np.random.Generator,
     config: TextCaptchaConfig,
-    fonts: list[Path] | list[None],
+    fonts: list[Path],
 ) -> tuple[Image.Image, str, dict]:
     """產生一題文字驗證碼。
 
@@ -109,7 +109,7 @@ def generate_text_captcha(
 
     meta = {
         "length": length,
-        "fonts": [p.name if p is not None else "pillow-default" for p in chosen_fonts],
+        "fonts": [p.name for p in chosen_fonts],
         "case_sensitive": c.case_sensitive,
     }
     return img, answer, meta

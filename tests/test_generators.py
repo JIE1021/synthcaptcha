@@ -1,11 +1,12 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from synthcaptcha import check_rotation, check_text
-from synthcaptcha.common import apply_overrides
-from synthcaptcha.dataset import build_config, generate_dataset, generate_one, load_labels, resolve_fonts, score
+from synthcaptcha.common import apply_overrides, pixel_sha256
+from synthcaptcha.dataset import build_config, generate_dataset, generate_one, load_labels, resolve_fonts, score, verify_dataset
 from synthcaptcha.rotate import angular_error
 
 
@@ -42,7 +43,7 @@ def test_rotation_is_invertible():
     from PIL import Image
     cfg = build_config("rotate", "easy", ["noise=0", "color_jitter=0"])
     for i in range(5):
-        img, angle, meta = generate_one("rotate", cfg, [None], 3, i)
+        img, angle, meta = generate_one("rotate", cfg, [], 3, i)
         upright = np.asarray(meta["_upright"], dtype=float)
         restored = np.asarray(img.rotate(-angle, resample=Image.BICUBIC), dtype=float)
         wrong = np.asarray(img.rotate(-angle + 90, resample=Image.BICUBIC), dtype=float)
@@ -67,6 +68,8 @@ def test_overrides():
     cfg = build_config("text", "easy")
     new = apply_overrides(cfg, ["noise_lines=4", "font_size=30,40", "blur=0.5", "case_sensitive=true"])
     assert new.noise_lines == 4 and new.font_size == (30, 40) and new.blur == 0.5 and new.case_sensitive
+    # medium 的 noise 預設寫成整數 8，仍應接受小數
+    assert build_config("rotate", "medium", ["noise=2.5"]).noise == 2.5
     with pytest.raises(KeyError):
         apply_overrides(cfg, ["nope=1"])
 
@@ -94,3 +97,39 @@ def test_resume_appends(tmp_path):
     generate_dataset("rotate", "easy", 3, tmp_path, seed=1)
     generate_dataset("rotate", "easy", 2, tmp_path, seed=1, start_index=3)
     assert [r["index"] for r in load_labels(tmp_path)] == [0, 1, 2, 3, 4]
+
+
+def test_golden_pixels():
+    """與 tests/golden.json 的雜湊比對：換電腦、換作業系統後仍須逐像素相同。
+
+    golden 以 requirements-lock.txt 的版本產生；升級套件後若失敗，代表舊資料集無法逐像素重現。
+    """
+    golden = json.loads((Path(__file__).parent / "golden.json").read_text(encoding="utf-8"))
+    actual = {}
+    for key in golden:
+        kind, level, index = key.split("/")
+        img, answer, _ = generate_one(kind, build_config(kind, level), resolve_fonts(kind), 0, int(index))
+        actual[key] = [str(answer), pixel_sha256(img)]
+    assert actual == golden
+
+
+@pytest.mark.parametrize("kind", ["text", "rotate"])
+def test_verify_detects_changes(tmp_path, kind):
+    out = generate_dataset(kind, "hard", 3, tmp_path, seed=5)
+    assert verify_dataset(out)["ok"]
+    from PIL import Image
+    path = out / load_labels(out)[1]["file"]
+    img = Image.open(path).convert("RGB")
+    img.putpixel((80, 35), tuple(255 - v for v in img.getpixel((80, 35))))
+    img.save(path)
+    result = verify_dataset(out)
+    assert not result["ok"] and len(result["mismatched"]) == 1
+
+
+def test_levels_do_not_share_answers():
+    fonts = resolve_fonts("text")
+    answers = {lvl: [generate_one("text", build_config("text", lvl), fonts, 0, i)[1] for i in range(30)]
+               for lvl in ("easy", "medium", "hard")}
+    for a, b in (("easy", "medium"), ("medium", "hard")):
+        # 修正前每一題都有 3 個以上相同位置或位移一位的字元
+        assert not any(x[1:4] == y[:3] or x[:4] == y[:4] for x, y in zip(answers[a], answers[b]))

@@ -1,6 +1,6 @@
 # synthcaptcha
 
-研究用的驗證碼生成器，目前支援**文字類**與**旋轉類**兩種題型，每種題型都有 easy / medium / hard 三種預設難度，所有難度參數也可以個別調整。同一個 `seed` 產生的題目逐像素相同，可完全重現。
+研究用的驗證碼生成器，目前支援**文字類**與**旋轉類**兩種題型，每種題型都有 easy / medium / hard 三種預設難度，所有難度參數也可以個別調整。字型隨專案附上，同一個 `seed` 產生的題目逐像素相同，可完全重現。
 
 本專案是大專學生研究計畫「運用可執行技能庫之自適應驗證碼辨識與耐用度評估」的資料集工具。研究全程只使用本工具自行生成的驗證碼，不連線、不測試任何真實網站或服務。
 
@@ -19,9 +19,15 @@
 需要 Python 3.9 以上。
 
 ```bash
-git clone https://github.com/<你的帳號>/synthcaptcha.git
+git clone https://github.com/JIE1021/synthcaptcha.git
 cd synthcaptcha
-pip install -e .            # 或 pip install -r requirements.txt
+pip install -e .
+```
+
+要重現正式實驗的資料集，請用 Python 3.12 以上並安裝固定版本：
+
+```bash
+pip install -r requirements-lock.txt
 ```
 
 ## 使用方式
@@ -41,15 +47,15 @@ python -m synthcaptcha generate --type rotate --difficulty hard -n 200 --out dat
 ```
 data/text_medium/
 ├── images/text_000000.png ...
-├── labels.jsonl      每行一題：id、檔名、答案、判分所需資訊
-└── dataset.json      產生時的完整參數、字型、版本與時間，供重現與論文附錄
+├── labels.jsonl      每行一題：id、檔名、答案、像素雜湊、判分所需資訊
+└── dataset.json      產生時的完整參數、字型雜湊、套件版本與時間，供重現與論文附錄
 ```
 
 `labels.jsonl` 範例：
 
 ```json
-{"id": "text-medium-0-000000", "file": "images/text_000000.png", "type": "text", "difficulty": "medium", "seed": 0, "index": 0, "answer": "WSJKBC", "length": 6, "fonts": ["DejaVuSans.ttf", "DejaVuSerif.ttf"], "case_sensitive": false}
-{"id": "rotate-hard-0-000000", "file": "images/rotate_000000.png", "type": "rotate", "difficulty": "hard", "seed": 0, "index": 0, "answer": 224, "source": "scene:weak", "tolerance": 6, "slider_position": 0.6222}
+{"id": "text-medium-0-000000", "file": "images/text_000000.png", "type": "text", "difficulty": "medium", "seed": 0, "index": 0, "answer": "D84WDW", "pixel_sha256": "f1d5e0df…", "length": 6, "fonts": ["DejaVuSans.ttf", "LiberationMono-Regular.ttf"], "case_sensitive": false}
+{"id": "rotate-hard-0-000000", "file": "images/rotate_000000.png", "type": "rotate", "difficulty": "hard", "seed": 0, "index": 0, "answer": 237, "pixel_sha256": "ababa583…", "source": "scene:weak", "tolerance": 6, "slider_position": 0.6583}
 ```
 
 ### 自訂難度參數
@@ -113,7 +119,7 @@ print(answer)
 | `text_contrast` | 文字與背景對比 | 1.0 | 0.8 | 0.75 |
 | `blur` | 高斯模糊 | 0 | 0 | 0.4 |
 
-字元集預設排除易混淆的 `0 O 1 I L`，可用 `--set charset=...` 修改。
+字元集預設排除易混淆的 `0 O 1 I`，可用 `--set charset=...` 修改。
 
 ### 旋轉類
 
@@ -132,9 +138,19 @@ print(answer)
 
 ## 重現性
 
-- 第 `i` 題只由 `(seed, i)` 決定，與總題數無關；可用 `--start-index` 接續產生
-- 文字類的外觀取決於字型。不同電腦的系統字型不同，正式實驗請把字型檔放在固定資料夾並以 `--font-dir fonts/` 指定，`dataset.json` 會記錄實際使用的字型
-- `dataset.json` 記錄完整參數、套件版本與 Python 版本
+拿到別人的資料集後，一個指令就能重新產生全部題目並逐張比對：
+
+```bash
+python -m synthcaptcha verify data/text_medium
+```
+
+- **亂數**：每題只由 seed、題號與難度參數決定，與總題數無關；可用 `--start-index` 接續產生。不同難度即使用同一個 seed，題目也互不相關
+- **字型**：固定使用 `synthcaptcha/fonts/` 內的 6 款字型（DejaVu 與 Liberation 的 Sans、Serif、Mono），不讀取系統字型。要換字型可用 `--font-dir`
+- **紀錄**：`labels.jsonl` 存每張圖的像素 SHA-256；`dataset.json` 存完整參數、字型 SHA-256 與 Python、Pillow、numpy、FreeType 版本
+- **版本**：`requirements-lock.txt` 為正式實驗用版本。在 Linux 上實測 Pillow 10.1～13.0、numpy 1.26～2.6 的四種組合，120 張基準圖全部逐像素相同
+- **跨平台**：`tests/golden.json` 是基準雜湊，GitHub Actions 會在 Linux、Windows、macOS 上比對
+
+使用自己的照片（`image_dir`）時，照片本身不會被記錄雜湊，需自行保存同一批檔案。
 
 ## 測試
 
@@ -143,7 +159,7 @@ pip install pytest
 python -m pytest
 ```
 
-測試包含：各難度都能產生、相同 seed 結果一致、計分函式正確，以及「把旋轉題目順時針轉回答案角度後與正向圖一致」的答案慣例檢查。
+測試包含：各難度都能產生、相同 seed 結果一致、與基準雜湊逐像素相同、`verify` 能抓出被改動的圖、計分函式正確，以及「把旋轉題目順時針轉回答案角度後與正向圖一致」的答案慣例檢查。
 
 ## 研究倫理
 
@@ -152,4 +168,6 @@ python -m pytest
 
 ## 授權
 
-MIT License
+程式碼採 MIT License，Copyright (c) 2026 YinChieh。
+
+`synthcaptcha/fonts/` 內的字型不屬於 MIT 授權範圍：DejaVu 採 Bitstream Vera 授權，Liberation 採 SIL OFL 1.1，全文見該資料夾。

@@ -3,18 +3,35 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 import os
-import sys
+import zlib
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import ImageFont
+from PIL import Image, ImageFont
 
 
-def make_rng(seed: int, index: int) -> np.random.Generator:
-    """每一題用 (seed, index) 產生獨立亂數，確保第 i 題不論總題數多少都相同，可完全重現。"""
-    return np.random.default_rng([seed, index])
+def make_rng(seed: int, index: int, stream: int = 0) -> np.random.Generator:
+    """每一題用 (seed, stream, index) 產生獨立亂數，第 i 題不受總題數影響，可完全重現。"""
+    return np.random.default_rng([seed, stream, index])
+
+
+def config_stream(kind: str, config: Any) -> int:
+    """由題型與難度參數算出亂數流編號。
+
+    不同難度即使用同一個 seed，也會得到互不相關的題目；否則 easy 與 hard 的答案會重疊，
+    汙染「已知組／未知組」這類實驗。數字一律視為浮點數，讓 noise=8 與 noise=8.0 等價。
+    """
+    def norm(v: Any) -> Any:
+        if isinstance(v, (tuple, list)):
+            return [norm(x) for x in v]
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+
+    values = {k: norm(v) for k, v in dataclasses.asdict(config).items() if k != "image_dir"}
+    return zlib.crc32(json.dumps([kind, values], sort_keys=True).encode())
 
 
 def rand_range(rng: np.random.Generator, value: Any) -> float:
@@ -38,60 +55,36 @@ def random_color(rng: np.random.Generator, lo: int = 0, hi: int = 255) -> tuple[
 
 # ---------------------------------------------------------------- fonts
 
-_SYSTEM_FONT_DIRS = [
-    "/usr/share/fonts",
-    "/usr/local/share/fonts",
-    "~/.fonts",
-    "~/.local/share/fonts",
-    "/Library/Fonts",
-    "/System/Library/Fonts",
-    "~/Library/Fonts",
-    "C:/Windows/Fonts",
-]
-
-# 偏好的字型（多數系統都有其中幾個）；找不到時會改用系統上任何 ttf/otf
-_PREFERRED = [
-    "DejaVuSans", "DejaVuSerif", "DejaVuSansMono", "FreeSans", "FreeSerif", "FreeMono",
-    "LiberationSans", "LiberationSerif", "LiberationMono",
-    "arial", "Arial", "times", "Times", "cour", "Courier", "verdana", "Verdana",
-    "georgia", "Georgia", "consola", "Helvetica",
-]
+BUNDLED_FONT_DIR = Path(__file__).parent / "fonts"
 
 
-def find_fonts(font_dir: str | os.PathLike | None = None, limit: int = 12) -> list[Path]:
-    """回傳可用字型清單。
+def find_fonts(font_dir: str | os.PathLike | None = None) -> list[Path]:
+    """回傳字型清單。預設使用隨套件附上的固定字型，不讀取系統字型，因此每台電腦結果一致。
 
-    指定 font_dir 時只使用該資料夾內的 .ttf/.otf（建議做法：研究用固定字型，結果才可重現）。
-    否則搜尋系統字型資料夾，優先挑常見的拉丁字型。
+    依檔名排序（而非完整路徑），清單順序不受資料夾位置或作業系統影響。
     """
-    exts = {".ttf", ".otf"}
-    if font_dir is not None:
-        files = sorted(p for p in Path(font_dir).expanduser().rglob("*") if p.suffix.lower() in exts)
-        if not files:
-            raise FileNotFoundError(f"在 {font_dir} 找不到 .ttf/.otf 字型")
-        return files
-
-    found: list[Path] = []
-    for d in _SYSTEM_FONT_DIRS:
-        p = Path(d).expanduser()
-        if p.is_dir():
-            found.extend(q for q in p.rglob("*") if q.suffix.lower() in exts)
-    found = sorted(set(found))
-
-    preferred = [f for name in _PREFERRED for f in found if f.stem == name]
-    seen: set[Path] = set()
-    result = [f for f in preferred if not (f in seen or seen.add(f))]
-    if len(result) < 3:
-        # 排除符號、表情與 CJK 字型，避免出現無法顯示的字元
-        bad = ("emoji", "symbol", "cjk", "noto", "wingding", "webdings", "math", "icon")
-        result += [f for f in found if f not in seen and not any(b in f.stem.lower() for b in bad)]
-    return result[:limit]
+    root = Path(font_dir).expanduser() if font_dir is not None else BUNDLED_FONT_DIR
+    files = [p for p in root.rglob("*") if p.suffix.lower() in {".ttf", ".otf"}]
+    if not files:
+        raise FileNotFoundError(f"在 {root} 找不到 .ttf/.otf 字型")
+    return sorted(files, key=lambda p: (p.name, p.as_posix()))
 
 
 def load_font(path: Path | None, size: int) -> ImageFont.FreeTypeFont:
     if path is None:
-        return ImageFont.load_default(size=size)  # Pillow >= 10.1
-    return ImageFont.truetype(str(path), size=size)
+        return ImageFont.load_default(size=size)  # 只用於預覽圖的說明文字
+    # 固定用 BASIC 排版：RAQM 是否存在因電腦而異，會影響字元位置
+    return ImageFont.truetype(str(path), size=size, layout_engine=ImageFont.Layout.BASIC)
+
+
+def pixel_sha256(img: Image.Image) -> str:
+    """對像素內容（非檔案位元組）取雜湊，不受 PNG 壓縮方式或存檔時間影響。"""
+    rgb = img.convert("RGB")
+    return hashlib.sha256(f"{rgb.width}x{rgb.height}:".encode() + rgb.tobytes()).hexdigest()
+
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # ---------------------------------------------------------------- config overrides
@@ -110,6 +103,8 @@ def apply_overrides(config: Any, overrides: list[str] | None) -> Any:
         if key not in fields:
             raise KeyError(f"未知參數 {key}；可用參數：{', '.join(fields)}")
         current = getattr(config, key)
+        if fields[key].type == "float":  # 型別以宣告為準：預設值可能寫成整數（如 noise=8）
+            current = float(current)
         changes[key] = _parse_like(raw.strip(), current)
     return dataclasses.replace(config, **changes)
 
@@ -132,7 +127,3 @@ def _parse_like(raw: str, current: Any) -> Any:
         except ValueError:
             return raw
     return raw
-
-
-def warn(msg: str) -> None:
-    print(f"[synthcaptcha] {msg}", file=sys.stderr)

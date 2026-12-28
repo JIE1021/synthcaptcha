@@ -1,4 +1,4 @@
-"""批次產生資料集：圖片 + labels.jsonl + 設定檔，可用 (seed, index) 完全重現。"""
+"""批次產生資料集：圖片 + labels.jsonl + 設定檔，可用 seed、題號與難度參數完全重現。"""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image
+import numpy
+import PIL
+from PIL import Image, features
 
 from . import __version__, rotate, text
-from .common import apply_overrides, find_fonts, make_rng, warn
+from .common import apply_overrides, config_stream, file_sha256, find_fonts, make_rng, pixel_sha256
 
 GENERATORS: dict[str, tuple[dict, Callable]] = {
     "text": (text.PRESETS, text.generate_text_captcha),
@@ -27,19 +29,13 @@ def build_config(kind: str, difficulty: str, overrides: list[str] | None = None)
     return apply_overrides(presets[difficulty], overrides)
 
 
-def resolve_fonts(kind: str, font_dir: str | None) -> list:
-    if kind != "text":
-        return [None]
-    fonts = find_fonts(font_dir)
-    if not fonts:
-        warn("找不到系統字型，改用 Pillow 內建字型；建議以 --font-dir 指定字型資料夾以利重現")
-        return [None]
-    return fonts
+def resolve_fonts(kind: str, font_dir: str | None = None) -> list:
+    return find_fonts(font_dir) if kind == "text" else []
 
 
 def generate_one(kind: str, config, fonts: list, seed: int, index: int):
     _, fn = GENERATORS[kind]
-    return fn(make_rng(seed, index), config, fonts)
+    return fn(make_rng(seed, index, config_stream(kind, config)), config, fonts)
 
 
 def generate_dataset(
@@ -88,6 +84,7 @@ def generate_dataset(
                 "seed": seed,
                 "index": i,
                 "answer": answer,
+                "pixel_sha256": pixel_sha256(img),
                 **meta,
             }
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -101,17 +98,60 @@ def generate_dataset(
         "count": start_index + n,
         "overrides": overrides or [],
         "config": asdict(config),
-        "fonts": [p.name if p is not None else "pillow-default" for p in fonts],
+        "fonts": {p.name: file_sha256(p) for p in fonts},
         "answer_convention": (
             "text: 圖中字元（case_sensitive=false 時為大寫）"
             if kind == "text"
             else "rotate: 需順時針旋轉多少度才能轉正，0~359；誤差 <= tolerance 視為正確"
         ),
-        "python": platform.python_version(),
+        "environment": environment(),
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     (out / "dataset.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
+
+
+def environment() -> dict:
+    """會影響像素結果的執行環境。"""
+    return {
+        "python": platform.python_version(),
+        "pillow": PIL.__version__,
+        "numpy": numpy.__version__,
+        "freetype": features.version("freetype2"),
+        "platform": platform.platform(),
+    }
+
+
+def verify_dataset(dataset_dir: str | Path, font_dir: str | None = None) -> dict:
+    """依 dataset.json 與 labels.jsonl 重新產生每一題，比對答案與像素雜湊，並檢查磁碟上的圖檔。"""
+    root = Path(dataset_dir)
+    info = json.loads((root / "dataset.json").read_text(encoding="utf-8"))
+    kind = info["type"]
+    config = build_config(kind, info["difficulty"], info["overrides"])
+    fonts = resolve_fonts(kind, font_dir)
+
+    problems = []
+    if json.loads(json.dumps(asdict(config))) != info["config"]:
+        problems.append("難度設定與產生時不同（預設值可能已改版）")
+    if {p.name: file_sha256(p) for p in fonts} != info["fonts"]:
+        problems.append("字型檔與產生時不同")
+
+    records = load_labels(root)
+    mismatched = []
+    for r in records:
+        img, answer, _ = generate_one(kind, config, fonts, r["seed"], r["index"])
+        with Image.open(root / r["file"]) as stored:
+            on_disk = pixel_sha256(stored)
+        if not (answer == r["answer"] and pixel_sha256(img) == r["pixel_sha256"] == on_disk):
+            mismatched.append(r["id"])
+    return {
+        "total": len(records),
+        "mismatched": mismatched,
+        "problems": problems,
+        "recorded_environment": info["environment"],
+        "current_environment": environment(),
+        "ok": not mismatched and not problems,
+    }
 
 
 def load_labels(dataset_dir: str | Path) -> list[dict]:
