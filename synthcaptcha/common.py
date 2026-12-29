@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import math
 import os
 import zlib
 from pathlib import Path
@@ -51,6 +52,51 @@ def rand_int_range(rng: np.random.Generator, value: Any) -> int:
 
 def random_color(rng: np.random.Generator, lo: int = 0, hi: int = 255) -> tuple[int, int, int]:
     return tuple(int(c) for c in rng.integers(lo, hi + 1, size=3))  # type: ignore[return-value]
+
+
+def rotate_exact(img: Image.Image, angle: float, expand: bool = False, fill: int = 0) -> Image.Image:
+    """逆時針旋轉 angle 度（雙三次內插），支援 L 與 RGB。
+
+    不用 Pillow 的 rotate：它以浮點數計算後直接捨去小數，在不同 CPU（如 Apple 晶片）上
+    會差 1 個色階。這裡全程使用整數定點運算，每台電腦結果相同。
+    """
+    src = np.asarray(img, dtype=np.int64)
+    src = src.reshape(img.height, img.width, -1)
+    h, w = src.shape[:2]
+    cos = round(math.cos(math.radians(angle)) * 65536)
+    sin = round(math.sin(math.radians(angle)) * 65536)
+    out_w, out_h = w, h
+    if expand:
+        out_w = (w * abs(cos) + h * abs(sin) + 65535) >> 16
+        out_h = (w * abs(sin) + h * abs(cos) + 65535) >> 16
+
+    # 以影像中心為原點，單位為半像素，避免出現 0.5
+    dx = 2 * np.arange(out_w, dtype=np.int64)[None, :] + 1 - out_w
+    dy = 2 * np.arange(out_h, dtype=np.int64)[:, None] + 1 - out_h
+    px = ((cos * dx - sin * dy) >> 1) + (w - 1) * 32768  # 來源座標，16 位元小數
+    py = ((sin * dx + cos * dy) >> 1) + (h - 1) * 32768
+
+    def taps(pos):
+        t = (pos >> 8) & 255
+        t2, t3 = t * t, t * t * t
+        weights = (  # Catmull-Rom，總和為 2**25
+            -t3 + 512 * t2 - 65536 * t,
+            3 * t3 - 1280 * t2 + 2 * 256 ** 3,
+            -3 * t3 + 1024 * t2 + 65536 * t,
+            t3 - 256 * t2,
+        )
+        return [((pos >> 16) + k - 1, wt) for k, wt in enumerate(weights)]
+
+    total = np.zeros((out_h, out_w, src.shape[2]), dtype=np.int64)
+    x_taps = taps(px)
+    for iy, wy in taps(py):
+        rows = np.clip(iy, 0, h - 1)
+        for ix, wx in x_taps:
+            total += src[rows, np.clip(ix, 0, w - 1)] * (wx * wy)[..., None]
+    out = np.clip((total + (1 << 49)) >> 50, 0, 255)
+    inside = (px >= -32768) & (px < w * 65536 - 32768) & (py >= -32768) & (py < h * 65536 - 32768)
+    out[~inside] = fill
+    return Image.fromarray(out.astype(np.uint8).squeeze(), img.mode)
 
 
 # ---------------------------------------------------------------- fonts

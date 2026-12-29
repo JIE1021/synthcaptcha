@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .common import load_font, rand_int_range, rand_range, random_color
+from .common import load_font, rand_int_range, rand_range, random_color, rotate_exact
 
 # 去除易混淆字元（0/O、1/I），避免人類也答不出來
 DEFAULT_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -161,9 +161,12 @@ def _text_color(rng, bg_mean: float, contrast: float) -> tuple[int, int, int]:
 def _char_tile(ch: str, font, color, angle: float) -> Image.Image:
     left, top, right, bottom = font.getbbox(ch)
     w, h = right - left + 8, bottom - top + 8
-    tile = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(tile).text((4 - left, 4 - top), ch, font=font, fill=(*color, 255))
-    return tile.rotate(angle, resample=Image.BICUBIC, expand=True)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).text((4 - left, 4 - top), ch, font=font, fill=255)
+    mask = rotate_exact(mask, angle, expand=True)
+    tile = Image.new("RGBA", mask.size, (*color, 0))
+    tile.putalpha(mask)
+    return tile
 
 
 def _layout(rng, tiles: list[Image.Image], c: TextCaptchaConfig) -> Image.Image:

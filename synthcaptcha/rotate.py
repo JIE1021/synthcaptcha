@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .common import rand_int_range, random_color
+from .common import rand_int_range, random_color, rotate_exact
 
 
 @dataclass
@@ -71,8 +71,8 @@ def generate_rotate_captcha(
         source = f"scene:{c.cue_level}"
 
     angle = _sample_angle(rng, c)
-    # PIL 的 rotate 正值為逆時針；逆時針轉了 angle 度，就需順時針轉回 angle 度
-    rotated = full.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255))
+    # rotate_exact 正值為逆時針；逆時針轉了 angle 度，就需順時針轉回 angle 度
+    rotated = rotate_exact(full, angle, fill=255)
     off = (canvas - big) // 2
     box = (off, off, off + big, off + big)
     rotated, upright = rotated.crop(box), full.crop(box)

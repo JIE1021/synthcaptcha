@@ -1,6 +1,9 @@
 # 在三種作業系統上比對 tests/golden.json，確認題目跨平台逐像素相同
 name: test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:

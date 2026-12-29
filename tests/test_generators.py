@@ -133,3 +133,16 @@ def test_levels_do_not_share_answers():
     for a, b in (("easy", "medium"), ("medium", "hard")):
         # 修正前每一題都有 3 個以上相同位置或位移一位的字元
         assert not any(x[1:4] == y[:3] or x[:4] == y[:4] for x, y in zip(answers[a], answers[b]))
+
+
+def test_rotate_exact_matches_pillow():
+    from PIL import Image
+    from synthcaptcha.common import rotate_exact
+    _, _, meta = generate_one("rotate", build_config("rotate", "easy"), [], 0, 0)
+    img = meta["_upright"]
+    for angle in (90, 180, 270):
+        assert np.array_equal(np.asarray(rotate_exact(img, angle)), np.asarray(img.rotate(angle)))
+    for angle in (33, 135, 301):
+        ours = np.asarray(rotate_exact(img, angle, fill=255), dtype=int)
+        ref = np.asarray(img.rotate(angle, resample=Image.BICUBIC, fillcolor=(255, 255, 255)), dtype=int)
+        assert np.abs(ours - ref)[20:-20, 20:-20].mean() < 1.5

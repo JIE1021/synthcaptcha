@@ -54,8 +54,8 @@ data/text_medium/
 `labels.jsonl` 範例：
 
 ```json
-{"id": "text-medium-0-000000", "file": "images/text_000000.png", "type": "text", "difficulty": "medium", "seed": 0, "index": 0, "answer": "D84WDW", "pixel_sha256": "f1d5e0df…", "length": 6, "fonts": ["DejaVuSans.ttf", "LiberationMono-Regular.ttf"], "case_sensitive": false}
-{"id": "rotate-hard-0-000000", "file": "images/rotate_000000.png", "type": "rotate", "difficulty": "hard", "seed": 0, "index": 0, "answer": 237, "pixel_sha256": "ababa583…", "source": "scene:weak", "tolerance": 6, "slider_position": 0.6583}
+{"id": "text-medium-0-000000", "file": "images/text_000000.png", "type": "text", "difficulty": "medium", "seed": 0, "index": 0, "answer": "D84WDW", "pixel_sha256": "f051c3a4…", "length": 6, "fonts": ["DejaVuSans.ttf", "LiberationMono-Regular.ttf"], "case_sensitive": false}
+{"id": "rotate-hard-0-000000", "file": "images/rotate_000000.png", "type": "rotate", "difficulty": "hard", "seed": 0, "index": 0, "answer": 237, "pixel_sha256": "2f6f5b08…", "source": "scene:weak", "tolerance": 6, "slider_position": 0.6583}
 ```
 
 ### 自訂難度參數
