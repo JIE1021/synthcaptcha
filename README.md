@@ -147,8 +147,8 @@ python -m synthcaptcha verify data/text_medium
 - **亂數**：每題只由 seed、題號與難度參數決定，與總題數無關；可用 `--start-index` 接續產生。不同難度即使用同一個 seed，題目也互不相關
 - **字型**：固定使用 `synthcaptcha/fonts/` 內的 6 款字型（DejaVu 與 Liberation 的 Sans、Serif、Mono），不讀取系統字型。要換字型可用 `--font-dir`
 - **紀錄**：`labels.jsonl` 存每張圖的像素 SHA-256；`dataset.json` 存完整參數、字型 SHA-256 與 Python、Pillow、numpy、FreeType 版本
-- **版本**：`requirements-lock.txt` 為正式實驗用版本。在 Linux 上實測 Pillow 10.1～13.0、numpy 1.26～2.6 的四種組合，120 張基準圖全部逐像素相同
-- **跨平台**：`tests/golden.json` 是基準雜湊，GitHub Actions 會在 Linux、Windows、macOS 上比對
+- **版本**：`requirements-lock.txt` 為正式實驗用版本。在 Linux 上實測 Pillow 10.1～13.0、numpy 1.26～2.6 的四種組合，300 張基準圖全部逐像素相同
+- **跨平台**：GitHub Actions 在 Linux、Windows、macOS（Apple 晶片）上比對 `tests/golden.json` 的 300 張基準圖，三者皆逐像素相同
 
 使用自己的照片（`image_dir`）時，照片本身不會被記錄雜湊，需自行保存同一批檔案。
 
