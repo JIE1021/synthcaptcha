@@ -18,11 +18,12 @@ def image_part(img: Image.Image) -> dict:
             "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}}
 
 
-def chat(content: list[dict] | str, max_tokens: int, port: int = 8080, timeout: float = 1200) -> dict:
-    """貪婪解碼（temperature=0），關閉提示快取，讓每題的時間與結果互不影響。"""
+def chat(content: list[dict] | str, max_tokens: int, port: int = 8080, timeout: float = 1200,
+         temperature: float = 0, seed: int = 0) -> dict:
+    """預設貪婪解碼（temperature=0），關閉提示快取，讓每題的時間與結果互不影響。"""
     body = {
         "messages": [{"role": "user", "content": content}],
-        "temperature": 0, "top_k": 1, "seed": 0, "max_tokens": max_tokens, "cache_prompt": False,
+        "temperature": temperature, "seed": seed, "max_tokens": max_tokens, "cache_prompt": False,
     }
     req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
                                  data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
